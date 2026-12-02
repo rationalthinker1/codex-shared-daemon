@@ -1,0 +1,102 @@
+#!/bin/sh
+set -eu
+
+managed_config=
+if [ "${1:-}" = "--managed" ]; then
+    [ "$#" -ge 5 ] || exit 64
+    launch_dir=$(CDPATH= cd "${0%/*}" && pwd -P)
+    bridge="$launch_dir/$2"
+    original=$3
+    node_bin=$4
+    managed_config=$5
+    shift 5
+elif [ "${1:-}" = "--relative-bridge" ]; then
+    [ "$#" -ge 3 ] || exit 64
+    launch_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
+    bridge="$launch_dir/$2"
+    original=$3
+    node_bin=
+    socket="${CODEX_HOME:-$HOME/.codex}/app-server-control/app-server-control.sock"
+    shift 3
+else
+    # Existing launchers retain their saved paths until refreshed.
+    node_bin=$1
+    bridge=$2
+    socket=$3
+    original=$4
+    shift 4
+fi
+
+record_failure() {
+    if [ -n "$managed_config" ]; then
+        (umask 077; printf '%s\n' "$1" > "${managed_config%/*}/launch-failure") || :
+    fi
+}
+
+if [ "$#" -eq 6 ] && [ "$1" = "-c" ] && [ "$2" = "features.code_mode_host=true" ] &&
+   [ "$3" = "-c" ] && [ "$4" = "features.windows_sandbox_service=true" ] &&
+   [ "$5" = "app-server" ] && [ "$6" = "--analytics-default-enabled" ]; then
+    if [ -n "$managed_config" ]; then
+        if [ ! -x "$node_bin" ]; then
+            record_failure node-missing
+            printf '%s\n' 'codex-shared-daemon: configured Node.js executable is unavailable. Run Set Up or Repair.' >&2
+            exit 127
+        fi
+        record_failure ''
+        exec "$node_bin" "$bridge" --managed "$managed_config"
+    fi
+    if [ ! -x "$node_bin" ]; then
+        node_bin=$(command -v node) || {
+            printf '%s\n' 'codex-shared-daemon: Node.js is unavailable in this environment.' >&2
+            exit 127
+        }
+    fi
+    if [ ! -S "$socket" ] && [ -n "${CODEX_HOME:-}" ]; then
+        candidate="$CODEX_HOME/app-server-control/app-server-control.sock"
+        if [ -S "$candidate" ]; then
+            socket=$candidate
+        fi
+    fi
+    exec "$node_bin" "$bridge" "$socket"
+fi
+
+# Reject unfamiliar server launches instead of silently creating a second writer.
+is_unknown_server_launch() {
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            -c|--config|--enable|--disable)
+                shift
+                [ "$#" -gt 0 ] || return 1 ;;
+            --config=*|--enable=*|--disable=*) ;;
+            app-server)
+                shift
+                while [ "$#" -gt 0 ]; do
+                    case "$1" in
+                        -c|--config|--enable|--disable|--listen|--startup-client-info)
+                            shift
+                            [ "$#" -gt 0 ] || return 0 ;;
+                        --help|-h|--print-startup-config|generate-ts|generate-json-schema|proxy|daemon|help)
+                            return 1 ;;
+                    esac
+                    shift
+                done
+                return 0 ;;
+            *) return 1 ;;
+        esac
+        shift
+    done
+    return 1
+}
+
+if is_unknown_server_launch "$@"; then
+    record_failure incompatible
+    printf '%s\n' 'codex-shared-daemon: unsupported app-server launch. Inspect the extension update before retrying.' >&2
+    exit 64
+fi
+
+if [ -n "$managed_config" ] && [ ! -x "$original" ]; then
+    record_failure bundle-missing
+    printf '%s\n' 'codex-shared-daemon: bundled Codex executable moved. Run Set Up or Repair.' >&2
+    exit 127
+fi
+exec "$original" "$@"

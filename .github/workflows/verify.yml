@@ -1,0 +1,58 @@
+name: Test and package
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - codex: '0.172.0'
+            experimental: false
+          - codex: '0.173.0'
+            experimental: true
+    continue-on-error: ${{ matrix.experimental }}
+    env:
+      CODEX_TEST_VERSION: ${{ matrix.codex }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - if: ${{ !matrix.experimental }}
+        run: npm test
+      - name: Install the selected Codex CLI for integration tests
+        run: npm install --prefix "$RUNNER_TEMP/codex-test" --no-save "@openai/codex@$CODEX_TEST_VERSION"
+      - name: Run integration tests with the selected CLI
+        run: |
+          export CODEX_TEST_BIN="$RUNNER_TEMP/codex-test/node_modules/.bin/codex"
+          test "$("$CODEX_TEST_BIN" --version)" = "codex-cli $CODEX_TEST_VERSION"
+          npm run test:integration
+      - if: ${{ !matrix.experimental }}
+        run: npm run package
+      - name: Verify and checksum the VSIX
+        if: ${{ !matrix.experimental }}
+        run: |
+          cd release
+          for asset in *.vsix; do
+            unzip -t "$asset"
+            sha256sum "$asset" > "$asset.sha256"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !matrix.experimental }}
+        with:
+          name: shared-daemon-linux-x64
+          path: |
+            release/*.vsix
+            release/*.vsix.sha256
+          if-no-files-found: error

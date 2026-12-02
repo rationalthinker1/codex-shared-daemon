@@ -1,0 +1,155 @@
+{
+  "dependencies": {
+    "jsonc-parser": "3.3.1",
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/vscode": "1.100.0",
+    "@types/ws": "8.18.2",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  },
+  "name": "codex-shared-daemon",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.100.0",
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && npm run bundle && node --test test/*.test.cjs",
+    "test:integration": "npm run build && npm run bundle && node --test test/integration.cjs",
+    "install:vscode": "node dist/settings.js install",
+    "uninstall:vscode": "node dist/settings.js uninstall",
+    "diagnose": "node dist/diagnose.js",
+    "bundle": "node scripts/bundle.mjs",
+    "vscode:prepublish": "npm run build && npm run bundle",
+    "package": "node scripts/package.mjs"
+  },
+  "private": true,
+  "displayName": "Shared Daemon for Codex",
+  "publisher": "razaf",
+  "preview": true,
+  "description": "Connect the Codex VS Code extension in WSL to an existing Codex Remote Control daemon.",
+  "license": "MIT",
+  "icon": "resources/icon.png",
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "codex",
+    "wsl",
+    "remote control",
+    "app-server"
+  ],
+  "main": "./build/extension.cjs",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  },
+  "files": [
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "resources/icon.png",
+    "bin/launch",
+    "build/extension.cjs",
+    "build/bridge.cjs",
+    "build/THIRD_PARTY_NOTICES.txt"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "codexSharedDaemon.enable",
+        "title": "Set Up or Repair",
+        "category": "Shared Daemon for Codex",
+        "enablement": "isWorkspaceTrusted && (remoteName == wsl || remoteName == dev-container)"
+      },
+      {
+        "command": "codexSharedDaemon.disable",
+        "title": "Restore Previous Setting",
+        "category": "Shared Daemon for Codex",
+        "enablement": "isWorkspaceTrusted && (remoteName == wsl || remoteName == dev-container)"
+      },
+      {
+        "command": "codexSharedDaemon.status",
+        "title": "Diagnose Connection",
+        "category": "Shared Daemon for Codex",
+        "enablement": "isWorkspaceTrusted && (remoteName == wsl || remoteName == dev-container)"
+      },
+      {
+        "command": "codexSharedDaemon.startup",
+        "title": "Manage WSL Startup",
+        "category": "Shared Daemon for Codex",
+        "enablement": "remoteName == wsl && isWorkspaceTrusted"
+      },
+      {
+        "command": "codexSharedDaemon.compatibility",
+        "title": "Check Compatibility",
+        "category": "Shared Daemon for Codex",
+        "enablement": "isWorkspaceTrusted && (remoteName == wsl || remoteName == dev-container)"
+      },
+      {
+        "command": "codexSharedDaemon.prepareContainer",
+        "title": "Prepare Dev Container",
+        "category": "Shared Daemon for Codex",
+        "enablement": "remoteName == wsl && isWorkspaceTrusted"
+      },
+      {
+        "command": "codexSharedDaemon.removeContainer",
+        "title": "Remove Local Dev Container Profile",
+        "category": "Shared Daemon for Codex",
+        "enablement": "remoteName == wsl && isWorkspaceTrusted"
+      },
+      {
+        "command": "codexSharedDaemon.pair",
+        "title": "Pair Phone",
+        "category": "Shared Daemon for Codex",
+        "enablement": "remoteName == wsl && isWorkspaceTrusted"
+      }
+    ],
+    "configuration": {
+      "title": "Shared Daemon for Codex",
+      "properties": {
+        "codexSharedDaemon.codexPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "restricted": true,
+          "description": "Absolute path to the standalone Codex CLI in WSL. Leave empty to search the extension host's PATH."
+        },
+        "codexSharedDaemon.codexHome": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "restricted": true,
+          "description": "Absolute path to the Codex state directory in WSL. Leave empty to use CODEX_HOME or the Codex default."
+        },
+        "codexSharedDaemon.nodePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "restricted": true,
+          "description": "Absolute path to Node.js 22 or later on the current extension host. Leave empty to search PATH."
+        },
+        "codexSharedDaemon.releasesUrl": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "restricted": true,
+          "description": "HTTPS URL for tested companion releases in a local build. Published packages can use their repository URL."
+        }
+      }
+    }
+  }
+}

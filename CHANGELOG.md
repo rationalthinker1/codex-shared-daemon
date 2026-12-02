@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+- Package the WSL launcher and Unix WebSocket bridge as a standalone VS Code companion.
+- Add commands to enable the bridge, check the version pair, and restore the previous executable setting.
+- Save a private Application settings backup before each edit.
+- Validate against bundled Codex 0.171.0-alpha.13.2 and app-server daemon 0.172.0.
+- Discover executables and the daemon socket on the selected host, with automatic start on demand for a stopped daemon.
+- Add connection diagnostics, optional WSL user startup, and a trusted Compose Dev Container preview.
+- Add a version comparison panel, WSL startup controls, a local connection timeline, and removable Git-ignored Dev Container profiles.

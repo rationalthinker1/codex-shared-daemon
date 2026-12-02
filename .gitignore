@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.local/
+build/
+release/
+!package-lock.json
+
+# Host-specific notes from the original installation trial
+/LOCAL-SETUP.md
+/ARCHITECTURE.md
+/TROUBLESHOOTING.md
