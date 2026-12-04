@@ -15,9 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - codex: '0.172.0'
+          - codex: '0.174.0'
             experimental: false
-          - codex: '0.173.0'
+          - codex: '0.172.0'
             experimental: true
     continue-on-error: ${{ matrix.experimental }}
     env:

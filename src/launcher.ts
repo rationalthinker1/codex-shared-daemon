@@ -1,7 +1,7 @@
 import { dirname, relative } from "node:path";
 
-export const supportedBundleVersion = "0.171.0-alpha.13.2";
-export const supportedDaemonVersion = "0.172.0";
+export const supportedBundleVersion = "0.173.0-alpha.4.1";
+export const supportedDaemonVersion = "0.174.0";
 
 function shellScript(args: string[]): string {
   const quoted = args.map((value) => "'" + value.replaceAll("'", "'\\''") + "'");

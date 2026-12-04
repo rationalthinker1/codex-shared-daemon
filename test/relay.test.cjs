@@ -40,7 +40,7 @@ test('the stable host relay discovers the current daemon socket on each new conn
   const cli = join(directory, 'codex');
   const config = join(directory, 'connection.json');
   const relay = join(directory, 'mount', 'control.sock');
-  const version = (socketPath) => JSON.stringify({ status: 'running', backend: 'pid', appServerVersion: '0.172.0', socketPath });
+  const version = (socketPath) => JSON.stringify({ status: 'running', backend: 'pid', appServerVersion: '0.174.0', socketPath });
   await writeFile(cli, '#!/bin/sh\ncat "$CODEX_HOME/version.json"\n', { mode: 0o700 });
   await writeFile(config, JSON.stringify({ original: cli, daemon: { codex: cli, home: directory } }));
   await writeFile(join(directory, 'version.json'), version(first.path));

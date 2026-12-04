@@ -7,7 +7,7 @@ Shared Daemon for Codex is an independent community extension. OpenAI and Micros
 ## Requirements
 
 - VS Code 1.100 or later on Windows, connected to a trusted Linux x64 WSL workspace through Remote – WSL.
-- The official Codex extension installed **in WSL**. This preview supports bundled Codex `0.171.0-alpha.13.2` and app-server daemon `0.172.0`.
+- The official Codex extension installed **in WSL**. This preview supports bundled Codex `0.173.0-alpha.4.1` and app-server daemon `0.174.0`.
 - Codex CLI installed and signed in on the WSL host. The setup command can start the managed daemon and show the pairing code privately. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 - Node.js 22 or later available to the extension host. The extension uses the host's `PATH` or an explicit Node path.
 

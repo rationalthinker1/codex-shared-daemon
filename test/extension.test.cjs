@@ -58,14 +58,14 @@ async function fixture(t, options = {}) {
   await mkdir(dirname(original), { recursive: true });
   await writeFile(
     original,
-    "#!/bin/sh\nprintf 'codex-cli 0.171.0-alpha.13.2\\n'\n",
+    "#!/bin/sh\nprintf 'codex-cli 0.173.0-alpha.4.1\\n'\n",
     { mode: 0o700 },
   );
   const version = JSON.stringify({
     status: 'running',
     backend: 'pid',
     socketPath: socket,
-    appServerVersion: options.daemon ?? '0.172.0',
+    appServerVersion: options.daemon ?? '0.174.0',
   });
   const daemonOutput = options.offline
     ? `printf 'Error: failed to connect to %s/daemon.sock\\nCaused by: No such file or directory (os error 2)\\n' "$CODEX_HOME" >&2\nexit 1`
@@ -296,9 +296,9 @@ test('reports compatibility for a running CLI when the daemon is stopped', async
   const app = await fixture(t, { offline: true });
   await app.run('compatibility');
   assert.deepEqual(app.errors, []);
-  assert.match(app.info[0][1].detail, /VS Code bundle: 0\.171\.0-alpha\.13\.2/);
+  assert.match(app.info[0][1].detail, /VS Code bundle: 0\.173\.0-alpha\.4\.1/);
   assert.match(app.info[0][1].detail, /Standalone CLI: 0\.173\.0/);
   assert.match(app.info[0][1].detail, /Running daemon: Stopped/);
-  assert.match(app.info[0][1].detail, /Tested daemon: 0\.172\.0/);
+  assert.match(app.info[0][1].detail, /Tested daemon: 0\.174\.0/);
   assert.deepEqual(app.writes, []);
 });

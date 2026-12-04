@@ -201,7 +201,7 @@ test(
     const daemon = JSON.stringify({
       status: 'running',
       backend: 'pid',
-      appServerVersion: '0.172.0',
+      appServerVersion: '0.174.0',
       socketPath: socket,
     });
     await writeFile(fakeCodex, "#!/bin/sh\nprintf '%s\\n' '" + daemon + "'\n", {
@@ -209,7 +209,7 @@ test(
     });
     await writeFile(
       original,
-      "#!/bin/sh\nprintf 'codex-cli 0.171.0-alpha.13.2\\n'\n",
+      "#!/bin/sh\nprintf 'codex-cli 0.173.0-alpha.4.1\\n'\n",
       { mode: 0o700 },
     );
     function settingsCommand(action, args = []) {
@@ -241,7 +241,7 @@ test(
     const wrapper = parse(edited)['chatgpt.cliExecutable'];
     assert.equal(
       spawnSync(wrapper, ['--version'], { encoding: 'utf8' }).stdout,
-      'codex-cli 0.171.0-alpha.13.2\n',
+      'codex-cli 0.173.0-alpha.4.1\n',
     );
     t.after(() => rm(resolve(wrapper, '..'), { recursive: true, force: true }));
     assert.doesNotMatch(settingsCommand('install'), /Backup saved/);

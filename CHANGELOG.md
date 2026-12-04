@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Validate against bundled Codex 0.173.0-alpha.4.1 and app-server daemon 0.174.0.
+
 ## 0.1.0
 
 - Package the WSL launcher and Unix WebSocket bridge as a standalone VS Code companion.
