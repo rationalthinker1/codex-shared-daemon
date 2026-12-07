@@ -1,0 +1,29 @@
+// codex-shared-daemon — VS Code Dev Container (created by `dev register`). Open with: dev code codex-shared-daemon
+// Lives in the project; edit it here, not in dev-environment\state (that copy is regenerated).
+{
+  "name": "codex-shared-daemon",
+  "dockerComposeFile": ["compose.yml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/codex-shared-daemon",
+  "remoteUser": "dev",
+  "overrideCommand": false,
+  "shutdownAction": "stopCompose",
+  "postCreateCommand": "bash /home/dev/.dotfiles/config/devcontainer/link.sh && mise install --quiet",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "EditorConfig.EditorConfig",
+        "eamodio.gitlens",
+        "anthropic.claude-code",
+        "openai.chatgpt"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "zsh",
+        "terminal.integrated.profiles.linux": { "zsh": { "path": "/usr/bin/zsh", "args": ["-l"] } }
+      }
+    }
+  },
+  "otherPortsAttributes": { "onAutoForward": "notify" }
+}
