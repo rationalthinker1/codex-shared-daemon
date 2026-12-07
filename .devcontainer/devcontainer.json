@@ -8,7 +8,7 @@
   "remoteUser": "dev",
   "overrideCommand": false,
   "shutdownAction": "stopCompose",
-  "postCreateCommand": "bash /home/dev/.dotfiles/config/devcontainer/link.sh && MISE_GLOBAL_CONFIG_FILE=/dev/null timeout 300 mise install --quiet",
+  "postCreateCommand": "bash /home/dev/.dotfiles/config/devcontainer/link.sh && MISE_IGNORED_CONFIG_PATHS=/home/dev/.config/mise timeout 300 mise install --quiet",
   "customizations": {
     "vscode": {
       "extensions": [
