@@ -4,8 +4,8 @@ import { copyFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:f
 import { basename, dirname, join } from "node:path";
 import { getNodeValue, parseTree, type ParseError } from "jsonc-parser";
 import {
-  checkConnection, checkContainerSocket, checkedBundleVersion, Connection, connectionFile,
-  ConnectionError, enableRemoteControl, ensureDaemon, executableVersion, hostDaemon, lastFailure,
+  checkConnection, checkContainerSocket, checkedBundleVersion, checkPair, Connection, connectionFile,
+  ConnectionError, currentBundle, enableRemoteControl, ensureDaemon, executableVersion, hostDaemon, lastFailure,
   readConnection, resolveExecutable, run, writePrivate,
 } from "./connection";
 import {
@@ -14,7 +14,7 @@ import {
 } from "./container";
 import { hostHealthPath, observe, readRecord, type Check, type HostHealth, type Observation, type RemoteState, type Timeline } from "./health";
 import { privateDirectory } from "./host";
-import { managedLauncherScript, supportedBundleVersion, supportedDaemonVersion } from "./launcher";
+import { compatibilityRule, managedLauncherScript, pairProblem, testedBundleVersion, testedDaemonVersion } from "./launcher";
 import { checkDockerHost, disableStartup, enableStartup, relayDirectory, relaySocket, startupStatus } from "./service";
 
 const namespace = "codexSharedDaemon";
@@ -138,9 +138,10 @@ async function enable(context: vscode.ExtensionContext, root: string): Promise<v
           : `WSL distro: ${process.env.WSL_DISTRO_NAME || "current"}. `) +
         (existing && !prior ? "Your current executable override will be replaced and saved for rollback. " : "") +
         (start ? "This will start the managed daemon and enable Remote Control. " : "") +
-        `\n\nNode: ${node}\nBundled Codex ${supportedBundleVersion}: ${target.original}\n` +
+        `\n\nNode: ${node}\nBundled Codex: ${target.original}\n` +
         (`daemon` in target ? `CLI: ${target.daemon.codex}\nCodex home: ${target.daemon.home}\n` : `Relay: ${target.socket}\n`) +
-        `Expected daemon version: ${supportedDaemonVersion}. Reload after active Codex work finishes.`,
+        `Supported: ${compatibilityRule}. The launcher follows updates of the official extension. ` +
+        "Reload after active Codex work finishes.",
     },
     label,
   );
@@ -367,14 +368,14 @@ async function showCompatibility(context: vscode.ExtensionContext, root: string)
       if (report?.version && /^[\w.-]+$/.test(report.version)) runningVersion = report.version;
     }
   }
-  const supported = detectedBundle === supportedBundleVersion && runningVersion === supportedDaemonVersion;
+  const supported = pairProblem(detectedBundle, runningVersion) === undefined;
   const updates = releasesUrl(context);
   const action = await vscode.window.showInformationMessage(supported ? "This Codex pair is supported." : "Check the detected Codex versions before reconnecting.", {
     modal: true,
-    detail: `VS Code bundle: ${detectedBundle}\nStandalone CLI: ${cli}\nRunning daemon: ${runningVersion}\n\nTested bundle: ${supportedBundleVersion}\nTested daemon: ${supportedDaemonVersion}\n\nThe CLI and running daemon can have different versions. Wait for active work to finish before updating the daemon.`,
+    detail: `VS Code bundle: ${detectedBundle}\nStandalone CLI: ${cli}\nRunning daemon: ${runningVersion}\n\nTested bundle: ${testedBundleVersion}\nTested daemon: ${testedDaemonVersion}\nSupported: ${compatibilityRule}.\n\nThe CLI and running daemon can have different versions. Wait for active work to finish before updating the daemon.`,
   }, ...(updates ? ["Companion Releases"] : []), "Tested Daemon Release", ...(installation ? ["Restore Previous Setting"] : []));
   if (action === "Companion Releases" && updates) await vscode.env.openExternal(updates);
-  if (action === "Tested Daemon Release") await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/openai/codex/releases/tag/rust-v${supportedDaemonVersion}`));
+  if (action === "Tested Daemon Release") await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/openai/codex/releases/tag/rust-v${testedDaemonVersion}`));
   if (action === "Restore Previous Setting") await disable(root);
 }
 
@@ -481,11 +482,12 @@ export function activate(context: vscode.ExtensionContext): void {
         if (!manual) return;
       }
       const target = installation ? await installedConnection(installation) : await selectedConnection();
-      if (target.original !== bundledCodex()) throw new ConnectionError("bundle-missing");
-      await checkedBundleVersion(target.original);
+      if (await currentBundle(target.original) !== bundledCodex()) throw new ConnectionError("bundle-missing");
+      const bundleVersion = await checkedBundleVersion(target.original);
       if ("daemon" in target) {
         stage = "daemon";
         ({ version: daemonVersion } = await ensureDaemon(target.daemon, false));
+        checkPair(bundleVersion, daemonVersion);
         observations.push({ check: stage, result: "Ready", passed: true, at: Date.now() });
         const relay = await readRecord<HostHealth>(hostHealthPath(relaySocket()));
         if (manual && relay) {
@@ -542,7 +544,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (selected === "Copy Diagnostic Report") {
         await vscode.env.clipboard.writeText(JSON.stringify({
           host: isWsl() ? "wsl" : "dev-container", configured: Boolean(installation),
-          expectedBundle: supportedBundleVersion, expectedDaemon: supportedDaemonVersion,
+          testedBundle: testedBundleVersion, testedDaemon: testedDaemonVersion, supported: compatibilityRule,
           daemonVersion, status: error?.code ?? "ready", lastSuccessfulChecks: timeline().lastSuccess,
         }, null, 2));
       } else if (selected === "View Connection Timeline") await showTimeline();

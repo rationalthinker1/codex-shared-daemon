@@ -4,11 +4,11 @@ import { constants } from "node:fs";
 import { access, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import { DaemonInfo, privateSocket } from "./daemon";
-import { supportedBundleVersion, supportedDaemonVersion } from "./launcher";
+import { daemonProblem, pairProblem } from "./launcher";
 
 export const run = promisify(execFile);
 
@@ -27,7 +27,7 @@ const messages = {
   "codex-missing": "Codex CLI is unavailable. Install it on the WSL host or choose its executable.",
   "invalid-home": "Choose an absolute Codex home path on the WSL host.",
   "bundle-missing": "The installed Codex extension executable moved or is unavailable. Run setup again.",
-  "incompatible": "This Codex version or launch command has not been validated. Check for an update or restore the previous setting.",
+  "incompatible": "This Codex version or launch command is not supported. Check for an update or restore the previous setting.",
   "daemon-stopped": "The managed Codex daemon is stopped. Start it and retry.",
   "daemon-query": "The selected Codex daemon did not answer. Check the Codex home and daemon status.",
   "daemon-start": "Codex could not start the selected daemon. Check its status and sign-in in WSL.",
@@ -105,17 +105,60 @@ export async function executableVersion(path: string): Promise<string> {
   return /^codex-cli ([\w.-]+)\s*$/.exec(stdout)?.[1] ?? "unknown";
 }
 
+async function executable(path: string): Promise<boolean> {
+  try {
+    await access(path, constants.X_OK);
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+// VS Code lists each installed extension's current folder here and drops the old one on update.
+async function listedFolder(extensions: string, saved: string): Promise<string | undefined> {
+  const entries = JSON.parse(await readFile(join(extensions, "extensions.json"), "utf8")) as unknown;
+  if (!Array.isArray(entries)) return;
+  let found: { id: string; folder: string } | undefined;
+  for (const entry of entries as { identifier?: { id?: unknown }; relativeLocation?: unknown }[]) {
+    const id = entry?.identifier?.id;
+    const folder = entry?.relativeLocation;
+    if (typeof id !== "string" || typeof folder !== "string" || !folder || basename(folder) !== folder) continue;
+    const prefix = `${id.toLowerCase()}-`;
+    if (!saved.toLowerCase().startsWith(prefix) || !folder.toLowerCase().startsWith(prefix)) continue;
+    if (!found || id.length > found.id.length) found = { id, folder };
+  }
+  return found?.folder;
+}
+
+/**
+ * The official extension's current Codex executable. Extension updates install into a new
+ * versioned folder and delete the old one, so the saved path is only a starting point.
+ */
+export async function currentBundle(original: string): Promise<string> {
+  // The saved path is <extensions>/<id>-<version>[-<platform>]/bin/<platform>/codex.
+  const folder = dirname(dirname(dirname(original)));
+  const extensions = dirname(folder);
+  const listed = await listedFolder(extensions, basename(folder)).catch(() => undefined);
+  const candidates = listed ? [join(extensions, listed, relative(folder, original)), original] : [original];
+  for (const candidate of candidates) if (await executable(candidate)) return candidate;
+  throw new ConnectionError("bundle-missing");
+}
+
 export async function checkedBundleVersion(original: string): Promise<string> {
   let version: string;
   try {
-    version = await executableVersion(original);
+    version = await executableVersion(await currentBundle(original));
   } catch {
     throw new ConnectionError("bundle-missing");
   }
-  if (version !== supportedBundleVersion) {
-    throw new ConnectionError("incompatible", `Bundled Codex ${version}. Expected ${supportedBundleVersion}.`, version);
-  }
+  const problem = pairProblem(version);
+  if (problem) throw new ConnectionError("incompatible", problem, version);
   return version;
+}
+
+export function checkPair(bundle: string, daemon: string): void {
+  const problem = pairProblem(bundle, daemon);
+  if (problem) throw new ConnectionError("incompatible", problem, daemon);
 }
 
 function daemonCommand(daemon: HostDaemon, args: string[], timeout: number) {
@@ -148,11 +191,11 @@ export async function probeDaemon(daemon: HostDaemon): Promise<{ socket: string;
   }
   if (info?.status !== "running" || info.backend !== "pid") throw new ConnectionError("daemon-query");
   if (!absolutePath(info.socketPath) || !privateSocket(info.socketPath)) throw new ConnectionError("socket-permissions");
-  if (info.appServerVersion !== supportedDaemonVersion) {
-    const found = /^[\w.-]+$/.test(info.appServerVersion ?? "") ? info.appServerVersion : "unknown";
-    throw new ConnectionError("incompatible", `Daemon ${found}. Expected ${supportedDaemonVersion}.`, found);
-  }
-  return { socket: info.socketPath, version: info.appServerVersion };
+  const version = info.appServerVersion ?? "";
+  const found = /^[\w.-]+$/.test(version) ? version : "unknown";
+  const problem = daemonProblem(found);
+  if (problem) throw new ConnectionError("incompatible", problem, found);
+  return { socket: info.socketPath, version };
 }
 
 export async function ensureDaemon(daemon: HostDaemon, start: boolean): Promise<{ socket: string; version: string }> {
@@ -201,8 +244,12 @@ export async function checkContainerSocket(path: string): Promise<void> {
 }
 
 export async function checkConnection(connection: Connection, start: boolean): Promise<{ socket: string; version?: string }> {
-  await checkedBundleVersion(connection.original);
-  if ("daemon" in connection) return ensureDaemon(connection.daemon, start);
+  const bundle = await checkedBundleVersion(connection.original);
+  if ("daemon" in connection) {
+    const daemon = await ensureDaemon(connection.daemon, start);
+    checkPair(bundle, daemon.version);
+    return daemon;
+  }
   await checkContainerSocket(connection.socket);
   return { socket: connection.socket };
 }

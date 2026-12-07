@@ -7,7 +7,7 @@ import { type Writable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import WebSocket, { createWebSocketStream } from "ws";
 import { privateSocket } from "./daemon";
-import { checkConnection, ConnectionError, readConnection, reportFailure, writePrivate } from "./connection";
+import { checkConnection, ConnectionError, currentBundle, readConnection, reportFailure, writePrivate } from "./connection";
 import { serveHost } from "./host";
 import { recordBridgeReady, remoteState, type RemoteState } from "./health";
 
@@ -170,6 +170,10 @@ async function main(): Promise<void> {
   const [socket, config, endpoint] = process.argv.slice(2);
   if (socket === "--serve" && config && endpoint) return serveHost(config, endpoint);
   if (socket === "--managed" && config) return launchManaged(config);
+  if (socket === "--bundle" && config) {
+    stdout.write(`${await currentBundle((await readConnection(config)).original)}\n`);
+    return;
+  }
   if (!socket || !isAbsolute(socket)) {
     stderr.write("codex-shared-daemon: an absolute Unix socket path is required.\n");
     process.exitCode = 64;

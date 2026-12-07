@@ -95,8 +95,12 @@ if is_unknown_server_launch "$@"; then
 fi
 
 if [ -n "$managed_config" ] && [ ! -x "$original" ]; then
-    record_failure bundle-missing
-    printf '%s\n' 'codex-shared-daemon: bundled Codex executable moved. Run Set Up or Repair.' >&2
-    exit 127
+    # The official extension updated into a new folder. Ask the bridge which one VS Code lists now.
+    original=$("$node_bin" "$bridge" --bundle "$managed_config" 2>/dev/null) || original=
+    if [ -z "$original" ] || [ ! -x "$original" ]; then
+        record_failure bundle-missing
+        printf '%s\n' 'codex-shared-daemon: bundled Codex executable moved. Run Set Up or Repair.' >&2
+        exit 127
+    fi
 fi
 exec "$original" "$@"

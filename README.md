@@ -7,7 +7,7 @@ Shared Daemon for Codex is an independent community extension. OpenAI and Micros
 ## Requirements
 
 - VS Code 1.100 or later on Windows, connected to a trusted Linux x64 WSL workspace through Remote – WSL.
-- The official Codex extension installed **in WSL**. This preview supports bundled Codex `0.173.0-alpha.4.1` and app-server daemon `0.174.0`.
+- The official Codex extension installed **in WSL**. This preview was tested with bundled Codex `0.173.0-alpha.4.1` and app-server daemon `0.174.0`. It accepts bundled Codex `0.171.0` or later with a daemon of `0.172.0` or later on the same or a newer minor release. For example, a `0.174.0-alpha` bundle runs on a `0.174.x` daemon but not on `0.173.x`.
 - Codex CLI installed and signed in on the WSL host. The setup command can start the managed daemon and show the pairing code privately. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 - Node.js 22 or later available to the extension host. The extension uses the host's `PATH` or an explicit Node path.
 
@@ -30,14 +30,14 @@ The launcher starts the selected daemon when it is confirmed stopped. For phone 
 | --- | --- |
 | **Shared Daemon for Codex: Set Up or Repair** | Discovers the runtime, checks the versions, and sets up a launcher with rollback. |
 | **Shared Daemon for Codex: Diagnose Connection** | Offers recovery actions, a redacted report, and a local timeline of daemon, bridge, container relay, and Remote Control checks. |
-| **Shared Daemon for Codex: Check Compatibility** | Shows the bundled Codex, standalone CLI, and running daemon versions alongside the tested pair, with release and rollback actions. |
+| **Shared Daemon for Codex: Check Compatibility** | Shows the bundled Codex, standalone CLI, and running daemon versions alongside the tested pair and the accepted range, with release and rollback actions. |
 | **Shared Daemon for Codex: Manage WSL Startup** | Shows startup status, enables or disables startup, and schedules a different Codex home. |
 | **Shared Daemon for Codex: Pair Phone** | Requests a short-lived pairing code from Codex on WSL. |
 | **Shared Daemon for Codex: Prepare Dev Container** | Previews and saves a Git-ignored Compose profile for attaching a trusted container to the WSL daemon. |
 | **Shared Daemon for Codex: Remove Local Dev Container Profile** | Removes the generated profile so you can reopen with the original configuration. |
 | **Shared Daemon for Codex: Restore Previous Setting** | Restores the previous executable setting, including a custom override you had before enabling. |
 
-Set `codexSharedDaemon.codexPath` or `codexSharedDaemon.nodePath` to an absolute path if VS Code cannot find a binary. Set `codexSharedDaemon.codexHome` to override `CODEX_HOME` from the extension host environment. The launcher stores those resolved selections and queries the selected daemon for its current socket. Run **Set Up or Repair** after changing any selection or updating the official Codex extension. For an untested version pair, use **Restore Previous Setting** until you have a compatible release.
+Set `codexSharedDaemon.codexPath` or `codexSharedDaemon.nodePath` to an absolute path if VS Code cannot find a binary. Set `codexSharedDaemon.codexHome` to override `CODEX_HOME` from the extension host environment. The launcher stores those resolved selections and queries the selected daemon for its current socket. Run **Set Up or Repair** after changing any selection. The launcher follows updates of the official Codex extension: when VS Code moves it to a new folder, the launcher uses the folder that VS Code lists as installed. If an update bundles a newer minor release than the daemon, Codex reports the version pair. Run `codex app-server daemon update` when Codex is idle, or use **Restore Previous Setting** until the daemon catches up.
 
 **Check Compatibility** links to the tested daemon release. Published packages can derive the companion releases page from their repository URL. For local builds, set `codexSharedDaemon.releasesUrl` if you have a release page. The connection timeline records the last observed status of the Remote Control relay when Codex reports it. Confirm actual phone access in the ChatGPT app.
 

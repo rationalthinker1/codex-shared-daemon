@@ -262,7 +262,8 @@ test(
   async (t) => {
     for (const [options, error] of [
       [{ cancel: true }, undefined],
-      [{ daemon: '0.999.0' }, /has not been validated/],
+      [{ daemon: '0.172.5' }, /needs a 0\.173 or newer 0\.x daemon/],
+      [{ daemon: '0.170.0' }, /older than 0\.172\.0/],
       [{ trusted: false }, /trusted WSL/],
       [{ remote: 'ssh-remote' }, /WSL window/],
       [
