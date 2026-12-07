@@ -32,3 +32,4 @@ volumes:
   dev-cache:  { external: true }
   dev-claude: { external: true }
   dev-codex:  { external: true }
+  dev-ssh:     { external: true }
