@@ -8,7 +8,7 @@ export const minimumBundleVersion = "0.171.0";
 export const minimumDaemonVersion = "0.172.0";
 export const compatibilityRule =
   `Bundled Codex ${minimumBundleVersion} or later with a daemon of ${minimumDaemonVersion} or later ` +
-  "on the same or a newer minor release";
+  "on the same or a newer minor release, or one minor behind a pre-release bundle";
 
 type Release = [number, number, number];
 
@@ -36,7 +36,10 @@ export function daemonProblem(daemon: string): string | undefined {
 /**
  * Why the extension's bundled Codex cannot use this daemon, or undefined when it can.
  * The daemon must be on the bundle's major release and at least its minor release:
- * a 0.174.0-alpha bundle runs on 0.174.x or 0.175.x, but not on 0.173.x.
+ * a 0.174.0 bundle runs on 0.174.x or 0.175.x, but not on 0.173.x.
+ * The official extension ships alphas of the next minor before that minor has a stable
+ * release, so a pre-release bundle may also run on the stable minor just before it:
+ * a 0.176.0-alpha bundle runs on 0.175.x, but not on 0.174.x.
  */
 export function pairProblem(bundle: string, daemon?: string): string | undefined {
   const client = release(bundle);
@@ -47,8 +50,11 @@ export function pairProblem(bundle: string, daemon?: string): string | undefined
   if (daemon === undefined) return;
   const server = release(daemon);
   if (!server) return daemonProblem(daemon);
-  if (client[0] !== server[0] || compare(client, server, 2) > 0) {
-    return `Bundled Codex ${bundle} needs a ${client[0]}.${client[1]} or newer ${client[0]}.x daemon, found ${daemon}. ${updateDaemon}`;
+  const ahead = client[0] === server[0] ? client[1] - server[1] : Infinity;
+  const prerelease = bundle.includes("-");
+  if (ahead > (prerelease ? 1 : 0)) {
+    const needed = Math.max(client[1] - (prerelease ? 1 : 0), 0);
+    return `Bundled Codex ${bundle} needs a ${client[0]}.${needed} or newer ${client[0]}.x daemon, found ${daemon}. ${updateDaemon}`;
   }
   return daemonProblem(daemon);
 }

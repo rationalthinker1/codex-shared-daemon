@@ -5,6 +5,7 @@
 - Validate against bundled Codex 0.173.0-alpha.4.1 and app-server daemon 0.174.0.
 - Follow updates of the official Codex extension. The launcher uses the folder VS Code lists in `extensions.json` once the saved bundle path is gone, so an extension update no longer requires Set Up or Repair.
 - Replace the exact version match with a compatibility rule: bundled Codex 0.171.0 or later with a daemon of 0.172.0 or later on the same or a newer minor release. A bundle ahead of the daemon reports `codex app-server daemon update`.
+- Accept a pre-release bundle one minor ahead of the daemon. The official extension ships alphas of the next minor before that minor has a stable release, so a 0.176.0-alpha bundle now runs on the 0.175.0 daemon instead of failing until 0.176.0 is published.
 - In a Dev Container window that inherited the WSL launcher, reach the daemon through the shared socket with the container's own Node and use the container's own copy of the official extension.
 - `scripts/setup-wsl.sh` with no arguments is interactive: it finds the VS Code settings files and the bundled Codex, offers to start the daemon, and prints the equivalent command. `--list` shows what it detects and `--original` is optional.
 

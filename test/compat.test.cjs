@@ -21,10 +21,20 @@ test('accepts a bundle on a daemon of the same or a newer minor release', () => 
   assert.equal(pairProblem('0.174.0-alpha.17'), undefined);
 });
 
+test('accepts a pre-release bundle one minor ahead of the daemon', () => {
+  for (const [bundle, daemon] of [
+    ['0.176.0-alpha.10', '0.175.0'],
+    ['0.175.0-alpha.1', '0.174.0'],
+    ['0.176.0-alpha.10', '0.175.0-alpha.28'],
+  ]) assert.equal(pairProblem(bundle, daemon), undefined, `${bundle} on ${daemon}`);
+});
+
 test('rejects older daemons, newer bundle lines, other majors, and unknown versions', () => {
   for (const [bundle, daemon, reason] of [
-    ['0.175.0-alpha.1', '0.174.0', /needs a 0\.175 or newer 0\.x daemon, found 0\.174\.0\. Run codex app-server daemon update/],
-    ['0.174.0-alpha.17', '1.0.0', /needs a 0\.174 or newer 0\.x daemon/],
+    ['0.175.0', '0.174.0', /needs a 0\.175 or newer 0\.x daemon, found 0\.174\.0\. Run codex app-server daemon update/],
+    ['0.177.0-alpha.1', '0.175.0', /needs a 0\.176 or newer 0\.x daemon, found 0\.175\.0/],
+    ['0.174.0-alpha.17', '1.0.0', /needs a 0\.173 or newer 0\.x daemon/],
+    ['1.0.0-alpha.1', '0.175.0', /needs a 1\.0 or newer 1\.x daemon/],
     ['0.170.0-alpha.1', '0.174.0', /older than 0\.171\.0/],
     ['0.171.0', '0.171.5', /older than 0\.172\.0/],
     ['codex', '0.174.0', /unrecognized/],
