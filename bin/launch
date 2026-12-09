@@ -33,6 +33,30 @@ record_failure() {
     fi
 }
 
+if [ -n "$managed_config" ] && [ ! -x "$node_bin" ] &&
+   { [ -n "${REMOTE_CONTAINERS:-}" ] || [ -f /.dockerenv ]; }; then
+    # A Dev Container window inherits the WSL host's Application setting, so this launcher
+    # can run where its saved Node, CLI and bundle paths do not exist. Reach the daemon through
+    # the shared socket with the container's own Node, use the container's own copy of the
+    # official extension, and leave the host's failure record alone.
+    managed_config=
+    node_bin=
+    socket="${CODEX_HOME:-$HOME/.codex}/app-server-control/app-server-control.sock"
+    if [ ! -x "$original" ]; then
+        # Prefer the folder VS Code lists as installed: updates leave older folders behind.
+        extensions="$HOME/.vscode-server/extensions"
+        folder=$(grep -o '"relativeLocation":"openai\.chatgpt-[^"/]*"' "$extensions/extensions.json" 2>/dev/null |
+            tail -n 1 | cut -d'"' -f4)
+        candidate="$extensions/$folder/bin/linux-$(uname -m)/codex"
+        if [ -z "$folder" ] || [ ! -x "$candidate" ]; then
+            candidate=$(printf '%s\n' "$extensions"/openai.chatgpt-*/bin/linux-"$(uname -m)"/codex | sort -V | tail -n 1)
+        fi
+        if [ -x "$candidate" ]; then
+            original=$candidate
+        fi
+    fi
+fi
+
 if [ "$#" -eq 6 ] && [ "$1" = "-c" ] && [ "$2" = "features.code_mode_host=true" ] &&
    [ "$3" = "-c" ] && [ "$4" = "features.windows_sandbox_service=true" ] &&
    [ "$5" = "app-server" ] && [ "$6" = "--analytics-default-enabled" ]; then
@@ -102,5 +126,9 @@ if [ -n "$managed_config" ] && [ ! -x "$original" ]; then
         printf '%s\n' 'codex-shared-daemon: bundled Codex executable moved. Run Set Up or Repair.' >&2
         exit 127
     fi
+fi
+if [ ! -x "$original" ]; then
+    printf '%s\n' "codex-shared-daemon: bundled Codex executable not found at $original. Install the official Codex extension here or run Set Up or Repair." >&2
+    exit 127
 fi
 exec "$original" "$@"
