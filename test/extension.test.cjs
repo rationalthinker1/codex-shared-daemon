@@ -79,11 +79,13 @@ async function fixture(t, options = {}) {
   const writes = [];
   const errors = [];
   const info = [];
+  const warnings = [];
   let settings =
     options.settings ??
     '{\n  // existing configuration\n  "editor.fontSize": 17,\n}\n';
   const window = {
-    async showWarningMessage(_message, _options, confirmation) {
+    async showWarningMessage(message, options_, confirmation) {
+      warnings.push([message, options_]);
       return options.cancel ? undefined : confirmation;
     },
     showInformationMessage(...args) { info.push(args); },
@@ -187,6 +189,7 @@ async function fixture(t, options = {}) {
     writes,
     errors,
     info,
+    warnings,
   };
 }
 
@@ -257,13 +260,11 @@ test(
 );
 
 test(
-  'the companion leaves settings alone when canceled, incompatible, untrusted, or given the wrong settings file',
+  'the companion leaves settings alone when canceled, untrusted, or given the wrong settings file',
   { timeout: 8000 },
   async (t) => {
     for (const [options, error] of [
       [{ cancel: true }, undefined],
-      [{ daemon: '1.0.0' }, /needs a 0\.172 or newer 0\.x daemon/],
-      [{ daemon: '0.170.0' }, /older than 0\.172\.0/],
       [{ trusted: false }, /trusted WSL/],
       [{ remote: 'ssh-remote' }, /WSL window/],
       [
@@ -278,6 +279,23 @@ test(
       await assert.rejects(access(app.storage), { code: 'ENOENT' });
       if (error) assert.match(app.errors[0], error);
       else assert.deepEqual(app.errors, []);
+    }
+  },
+);
+
+test(
+  'a version pair outside the tested range is advisory: setup proceeds and shows the notice',
+  { timeout: 8000 },
+  async (t) => {
+    for (const [daemon, notice] of [
+      ['1.0.0', /Version notice: .*needs a 0\.172 or newer 0\.x daemon, found 1\.0\.0\. .*Codex will still connect\./],
+      ['0.170.0', /Version notice: .*needs a 0\.172 or newer 0\.x daemon, found 0\.170\.0\. .*Codex will still connect\./],
+    ]) {
+      const app = await fixture(t, { daemon });
+      await app.run('enable');
+      assert.deepEqual(app.errors, [], `daemon ${daemon}`);
+      assert.equal(app.writes.length, 1, `daemon ${daemon} should still install the launcher`);
+      assert.match(app.warnings[0][1].detail, notice);
     }
   },
 );

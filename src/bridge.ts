@@ -142,6 +142,7 @@ async function launchManaged(config: string): Promise<void> {
   try {
     if (Number(process.versions.node.split(".")[0]) < 22) throw new ConnectionError("node-missing");
     const connection = await readConnection(config).catch(() => { throw new ConnectionError("setup-required"); });
+    // A version notice is advisory: Diagnose shows it, and the connection proceeds either way.
     const connect = async () => openSocket((await checkConnection(connection, true)).socket);
     const socket = await connect().catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== "ECONNREFUSED" && error.code !== "ENOENT") throw error;

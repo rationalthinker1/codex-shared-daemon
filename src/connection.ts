@@ -8,7 +8,7 @@ import { basename, delimiter, dirname, isAbsolute, join, relative } from "node:p
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import { DaemonInfo, privateSocket } from "./daemon";
-import { daemonProblem, pairProblem } from "./launcher";
+import { pairProblem } from "./launcher";
 
 export const run = promisify(execFile);
 
@@ -27,7 +27,7 @@ const messages = {
   "codex-missing": "Codex CLI is unavailable. Install it on the WSL host or choose its executable.",
   "invalid-home": "Choose an absolute Codex home path on the WSL host.",
   "bundle-missing": "The installed Codex extension executable moved or is unavailable. Run setup again.",
-  "incompatible": "This Codex version or launch command is not supported. Check for an update or restore the previous setting.",
+  "incompatible": "The official Codex extension started Codex in an unfamiliar way, so the shared daemon refused it. Check for a companion update or restore the previous setting.",
   "daemon-stopped": "The managed Codex daemon is stopped. Start it and retry.",
   "daemon-query": "The selected Codex daemon did not answer. Check the Codex home and daemon status.",
   "daemon-start": "Codex could not start the selected daemon. Check its status and sign-in in WSL.",
@@ -144,21 +144,13 @@ export async function currentBundle(original: string): Promise<string> {
   throw new ConnectionError("bundle-missing");
 }
 
+/** The current bundle's version. Fails only when the bundle cannot be found or run. */
 export async function checkedBundleVersion(original: string): Promise<string> {
-  let version: string;
   try {
-    version = await executableVersion(await currentBundle(original));
+    return await executableVersion(await currentBundle(original));
   } catch {
     throw new ConnectionError("bundle-missing");
   }
-  const problem = pairProblem(version);
-  if (problem) throw new ConnectionError("incompatible", problem, version);
-  return version;
-}
-
-export function checkPair(bundle: string, daemon: string): void {
-  const problem = pairProblem(bundle, daemon);
-  if (problem) throw new ConnectionError("incompatible", problem, daemon);
 }
 
 function daemonCommand(daemon: HostDaemon, args: string[], timeout: number) {
@@ -192,10 +184,7 @@ export async function probeDaemon(daemon: HostDaemon): Promise<{ socket: string;
   if (info?.status !== "running" || info.backend !== "pid") throw new ConnectionError("daemon-query");
   if (!absolutePath(info.socketPath) || !privateSocket(info.socketPath)) throw new ConnectionError("socket-permissions");
   const version = info.appServerVersion ?? "";
-  const found = /^[\w.-]+$/.test(version) ? version : "unknown";
-  const problem = daemonProblem(found);
-  if (problem) throw new ConnectionError("incompatible", problem, found);
-  return { socket: info.socketPath, version };
+  return { socket: info.socketPath, version: /^[\w.-]+$/.test(version) ? version : "unknown" };
 }
 
 export async function ensureDaemon(daemon: HostDaemon, start: boolean): Promise<{ socket: string; version: string }> {
@@ -243,15 +232,21 @@ export async function checkContainerSocket(path: string): Promise<void> {
   });
 }
 
-export async function checkConnection(connection: Connection, start: boolean): Promise<{ socket: string; version?: string }> {
+/**
+ * Confirms Codex can run and reach the daemon. A version pair outside the tested range is
+ * returned as an advisory warning rather than thrown: the pair usually works, and blocking it
+ * turned every extension update into an outage.
+ */
+export async function checkConnection(
+  connection: Connection, start: boolean,
+): Promise<{ socket: string; version?: string; warning?: string }> {
   const bundle = await checkedBundleVersion(connection.original);
   if ("daemon" in connection) {
     const daemon = await ensureDaemon(connection.daemon, start);
-    checkPair(bundle, daemon.version);
-    return daemon;
+    return { ...daemon, warning: pairProblem(bundle, daemon.version) };
   }
   await checkContainerSocket(connection.socket);
-  return { socket: connection.socket };
+  return { socket: connection.socket, warning: pairProblem(bundle) };
 }
 
 export function reportFailure(config: string, code: FailureCode): Promise<void> {

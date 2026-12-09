@@ -95,7 +95,8 @@ async function main(): Promise<void> {
     const original = realpathSync(values.original);
     connection = { original, daemon: await hostDaemon(values.codex, values["codex-home"]) };
     const node = await resolveExecutable("node", values.node);
-    await checkConnection(connection, false);
+    const { warning } = await checkConnection(connection, false);
+    if (warning) console.warn(`Version notice (setup continues): ${warning}`);
     if (current === launcher) {
       if (priorState === undefined) throw new Error("The override exists but rollback state is missing.");
       previousValue = JSON.parse(priorState).value;

@@ -4,7 +4,7 @@ import { copyFile, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:f
 import { basename, dirname, join } from "node:path";
 import { getNodeValue, parseTree, type ParseError } from "jsonc-parser";
 import {
-  checkConnection, checkContainerSocket, checkedBundleVersion, checkPair, Connection, connectionFile,
+  checkConnection, checkContainerSocket, checkedBundleVersion, Connection, connectionFile,
   ConnectionError, currentBundle, enableRemoteControl, ensureDaemon, executableVersion, hostDaemon, lastFailure,
   readConnection, resolveExecutable, run, writePrivate,
 } from "./connection";
@@ -116,8 +116,9 @@ async function enable(context: vscode.ExtensionContext, root: string): Promise<v
   const target = await selectedConnection();
   const node = await resolveExecutable("node", vscode.workspace.getConfiguration(namespace).get<string>("nodePath"));
   let start = false;
+  let warning: string | undefined;
   try {
-    await checkConnection(target, false);
+    ({ warning } = await checkConnection(target, false));
   } catch (error) {
     if (!(error instanceof ConnectionError) || error.code !== "daemon-stopped") throw error;
     start = true;
@@ -140,7 +141,8 @@ async function enable(context: vscode.ExtensionContext, root: string): Promise<v
         (start ? "This will start the managed daemon and enable Remote Control. " : "") +
         `\n\nNode: ${node}\nBundled Codex: ${target.original}\n` +
         (`daemon` in target ? `CLI: ${target.daemon.codex}\nCodex home: ${target.daemon.home}\n` : `Relay: ${target.socket}\n`) +
-        `Supported: ${compatibilityRule}. The launcher follows updates of the official extension. ` +
+        (warning ? `Version notice: ${warning} Codex will still connect.\n` : "") +
+        `Tested range (advisory): ${compatibilityRule}. The launcher follows updates of the official extension. ` +
         "Reload after active Codex work finishes.",
     },
     label,
@@ -370,9 +372,9 @@ async function showCompatibility(context: vscode.ExtensionContext, root: string)
   }
   const supported = pairProblem(detectedBundle, runningVersion) === undefined;
   const updates = releasesUrl(context);
-  const action = await vscode.window.showInformationMessage(supported ? "This Codex pair is supported." : "Check the detected Codex versions before reconnecting.", {
+  const action = await vscode.window.showInformationMessage(supported ? "This Codex pair is within the tested range." : "This Codex pair is outside the tested range. Codex still connects; if a feature fails, update the daemon.", {
     modal: true,
-    detail: `VS Code bundle: ${detectedBundle}\nStandalone CLI: ${cli}\nRunning daemon: ${runningVersion}\n\nTested bundle: ${testedBundleVersion}\nTested daemon: ${testedDaemonVersion}\nSupported: ${compatibilityRule}.\n\nThe CLI and running daemon can have different versions. Wait for active work to finish before updating the daemon.`,
+    detail: `VS Code bundle: ${detectedBundle}\nStandalone CLI: ${cli}\nRunning daemon: ${runningVersion}\n\nTested bundle: ${testedBundleVersion}\nTested daemon: ${testedDaemonVersion}\nTested range (advisory): ${compatibilityRule}.\n\nThe CLI and running daemon can have different versions. Wait for active work to finish before updating the daemon.`,
   }, ...(updates ? ["Companion Releases"] : []), "Tested Daemon Release", ...(installation ? ["Restore Previous Setting"] : []));
   if (action === "Companion Releases" && updates) await vscode.env.openExternal(updates);
   if (action === "Tested Daemon Release") await vscode.env.openExternal(vscode.Uri.parse(`https://github.com/openai/codex/releases/tag/rust-v${testedDaemonVersion}`));
@@ -471,6 +473,7 @@ export function activate(context: vscode.ExtensionContext): void {
     let error: ConnectionError | undefined;
     let installation: string | undefined;
     let daemonVersion: string | undefined;
+    let notice: string | undefined;
     const previewedContainer = isContainer() && Boolean(process.env[containerSocketEnv]);
     let stage: Check = "bridge";
     const observations: Observation[] = [];
@@ -487,8 +490,8 @@ export function activate(context: vscode.ExtensionContext): void {
       if ("daemon" in target) {
         stage = "daemon";
         ({ version: daemonVersion } = await ensureDaemon(target.daemon, false));
-        checkPair(bundleVersion, daemonVersion);
-        observations.push({ check: stage, result: "Ready", passed: true, at: Date.now() });
+        notice = pairProblem(bundleVersion, daemonVersion);
+        observations.push({ check: stage, result: notice ? `Ready · version notice: ${notice}` : "Ready", passed: true, at: Date.now() });
         const relay = await readRecord<HostHealth>(hostHealthPath(relaySocket()));
         if (manual && relay) {
           try {
@@ -500,6 +503,7 @@ export function activate(context: vscode.ExtensionContext): void {
         }
       } else {
         stage = "relay";
+        notice = pairProblem(bundleVersion);
         const relay = await readRecord<HostHealth>(hostHealthPath(target.socket));
         if (relay?.result === "ready") {
           observations.push({ check: "daemon", result: "Host reported ready", passed: true, at: relay.at });
@@ -511,7 +515,8 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       if (installation) error = await lastFailure(installation);
       if (error) observations.push({ check: "bridge", result: error.message, at: Date.now() });
-      text = error?.message ?? (installation ? "Shared Daemon is ready." : "A compatible daemon is ready. Run Set Up or Repair to connect VS Code.");
+      text = error?.message ?? (installation ? "Shared Daemon is ready." : "The daemon is ready. Run Set Up or Repair to connect VS Code.");
+      if (!error && notice) text += ` Version notice: ${notice}`;
     } catch (failure) {
       error = failure instanceof ConnectionError ? failure : new ConnectionError("setup-required");
       if (error.code === "container-socket") stage = "relay";
@@ -534,18 +539,19 @@ export function activate(context: vscode.ExtensionContext): void {
     if (observations.length) await context.workspaceState.update("connectionTimeline", observations.reduce(observe, timeline()));
 
     if (installation ? join(installation, "codex") === currentOverride() : previewedContainer) {
-      bar.text = error ? "$(warning) Shared Daemon" : !installation ? "$(plug) Set Up Shared Codex" : isContainer() ? "$(plug) Codex tools run on WSL" : "$(plug) Shared Daemon";
+      bar.text = error ? "$(warning) Shared Daemon" : !installation ? "$(plug) Set Up Shared Codex"
+        : notice ? "$(info) Shared Daemon" : isContainer() ? "$(plug) Codex tools run on WSL" : "$(plug) Shared Daemon";
       bar.tooltip = text;
       bar.show();
     }
-    const action = error ? failureAction(error) : installation ? undefined : "Set Up or Repair";
+    const action = error ? failureAction(error) : !installation ? "Set Up or Repair" : notice ? "Check Compatibility" : undefined;
     if (manual) {
       const selected = await vscode.window.showInformationMessage(text, ...(action ? [action] : []), "View Connection Timeline", "Copy Diagnostic Report");
       if (selected === "Copy Diagnostic Report") {
         await vscode.env.clipboard.writeText(JSON.stringify({
           host: isWsl() ? "wsl" : "dev-container", configured: Boolean(installation),
           testedBundle: testedBundleVersion, testedDaemon: testedDaemonVersion, supported: compatibilityRule,
-          daemonVersion, status: error?.code ?? "ready", lastSuccessfulChecks: timeline().lastSuccess,
+          daemonVersion, status: error?.code ?? "ready", versionNotice: notice, lastSuccessfulChecks: timeline().lastSuccess,
         }, null, 2));
       } else if (selected === "View Connection Timeline") await showTimeline();
       else if (selected !== "Diagnose Connection") await runAction(selected, error);
