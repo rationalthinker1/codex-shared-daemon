@@ -7,7 +7,10 @@ import { type Writable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
 import WebSocket, { createWebSocketStream } from "ws";
 import { privateSocket } from "./daemon";
-import { checkConnection, ConnectionError, currentBundle, readConnection, reportFailure, writePrivate } from "./connection";
+import {
+  checkConnection, checkContainerSocket, ConnectionError, currentBundle, ensureDaemon, readConnection, reportFailure, writePrivate,
+} from "./connection";
+import { Session } from "./session";
 import { serveHost } from "./host";
 import { recordBridgeReady, remoteState, type RemoteState } from "./health";
 
@@ -56,8 +59,40 @@ async function openSocket(socketPath: string): Promise<WebSocket> {
   return socket;
 }
 
-async function bridge(socket: WebSocket, ready?: () => Promise<void>, remote?: (status: RemoteState) => void): Promise<void> {
-  const frames = createWebSocketStream(socket, { readableObjectMode: true, highWaterMark: 1 });
+async function sendLine(socket: WebSocket, line: Buffer): Promise<void> {
+  for (let offset = 0; offset < line.length; offset += maxFrameBytes) {
+    const end = Math.min(offset + maxFrameBytes, line.length);
+    await new Promise<void>((resolve, reject) => {
+      socket.send(line.subarray(offset, end), { binary: false, fin: end === line.length },
+        (error) => error ? reject(error) : resolve());
+    });
+  }
+}
+
+function within<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+type Reopen = () => Promise<WebSocket>;
+
+// The daemon updater waits up to 60 seconds for connections to close before it restarts.
+const rejoinWindowMs = 120_000;
+const rejoinReplyMs = 30_000;
+// Stop rejoining a daemon that keeps dropping the connection.
+const rejoinLimit = 3;
+const rejoinLimitWindowMs = 10 * 60_000;
+
+async function bridge(
+  first: WebSocket, ready?: () => Promise<void>, remote?: (status: RemoteState) => void, reopen?: Reopen,
+): Promise<void> {
+  const session = new Session();
+  let socket = first;
+  // Set only while client lines may be sent: cleared the moment the connection drops.
+  let connected: WebSocket | undefined = first;
+  let usable: Promise<WebSocket> = Promise.resolve(first);
+  const rejoins: number[] = [];
   let closing = false;
   let closeDeadline: NodeJS.Timeout | undefined;
 
@@ -81,18 +116,32 @@ async function bridge(socket: WebSocket, ready?: () => Promise<void>, remote?: (
     close();
   }
 
-  async function receive(): Promise<"socket"> {
-    for await (const message of frames as AsyncIterable<unknown>) {
-      if (typeof message !== "string" || message.includes("\n")) {
-        throw new Error("unexpected app-server message framing");
+  // Resolves when the daemon side ends; rejects only for faults a new connection cannot fix.
+  async function receive(peer: WebSocket): Promise<void> {
+    const frames = createWebSocketStream(peer, { readableObjectMode: true, highWaterMark: 1 });
+    let fault: unknown;
+    try {
+      for await (const message of frames as AsyncIterable<unknown>) {
+        if (typeof message !== "string" || message.includes("\n")) {
+          fault = new Error("unexpected app-server message framing");
+          break;
+        }
+        if (remote) {
+          const status = remoteState(message);
+          if (status) remote(status);
+        }
+        if (!session.fromServer(message)) continue;
+        try {
+          await write(stdout, message + "\n");
+        } catch (error) {
+          fault = error;
+          break;
+        }
       }
-      if (remote) {
-        const status = remoteState(message);
-        if (status) remote(status);
-      }
-      await write(stdout, message + "\n");
+    } catch {
+      // The daemon closed the connection without a clean WebSocket close.
     }
-    return "socket";
+    if (fault) throw fault;
   }
 
   async function send(): Promise<"stdin"> {
@@ -101,15 +150,58 @@ async function bridge(socket: WebSocket, ready?: () => Promise<void>, remote?: (
       const line = incoming.at(-1) === 13 ? incoming.subarray(0, -1) : incoming;
       if (line.length === 0) continue;
       if (line.length > maxMessageBytes) throw new Error("stdio message exceeds transport limit");
-      for (let offset = 0; offset < line.length; offset += maxFrameBytes) {
-        const end = Math.min(offset + maxFrameBytes, line.length);
-        await new Promise<void>((resolve, reject) => {
-          socket.send(line.subarray(offset, end), { binary: false, fin: end === line.length },
-            (error) => error ? reject(error) : resolve());
-        });
-      }
+      while (!connected) await usable;
+      const peer = connected;
+      if (!session.fromClient(line.toString())) continue;
+      // A line lost with a dropped connection is accounted for: an unanswered request gets an error reply.
+      await sendLine(peer, line).catch((error: unknown) => {
+        if (peer === connected && peer.readyState === WebSocket.OPEN) throw error;
+      });
     }
     return "stdin";
+  }
+
+  async function rejoin(): Promise<{ receiving: Promise<void> }> {
+    connected = undefined;
+    let open!: (peer: WebSocket) => void;
+    usable = new Promise((resolve) => { open = resolve; });
+    const now = Date.now();
+    rejoins.push(now);
+    while ((rejoins[0] ?? now) < now - rejoinLimitWindowMs) rejoins.shift();
+    if (!reopen || rejoins.length > rejoinLimit) throw new Error("app-server disconnected");
+    for (const line of session.disconnected()) await write(stdout, line + "\n");
+
+    const deadline = now + rejoinWindowMs;
+    let delay = 250;
+    let peer: WebSocket;
+    for (;;) {
+      try {
+        peer = await reopen();
+        break;
+      } catch (error) {
+        if (closing || Date.now() + delay > deadline) throw error;
+        await sleep(delay);
+        delay = Math.min(delay * 2, 2000);
+      }
+    }
+    if (closing) {
+      peer.terminate();
+      throw new Error("closing");
+    }
+    socket = peer;
+    const receiving = receive(peer);
+    const lost = receiving.then(() => { throw new Error("app-server disconnected"); });
+    lost.catch(() => undefined);
+    const call = async (method: string, params: unknown) => {
+      const { line, reply } = session.request(method, params);
+      await sendLine(peer, Buffer.from(line));
+      return within(Promise.race([reply, lost]), rejoinReplyMs, `${method} timed out`);
+    };
+    await session.rejoin(call, (line) => sendLine(peer, Buffer.from(line)),
+      (line) => write(stdout, line + "\n"));
+    connected = peer;
+    open(peer);
+    return { receiving };
   }
 
   // A failed stdout write is also delivered as a stream event by Node.
@@ -117,14 +209,27 @@ async function bridge(socket: WebSocket, ready?: () => Promise<void>, remote?: (
   stdout.on("error", onOutputError);
   process.once("SIGINT", onInterrupt);
   process.once("SIGTERM", onTerminate);
+  const sending = send();
+  sending.catch(() => undefined);
   try {
-    const receiving = receive();
-    const first = await Promise.race([receiving, send()]);
-    if (first === "stdin") {
-      close();
-      await receiving;
-    } else if (!closing) {
-      throw new Error("app-server disconnected");
+    let receiving = receive(first);
+    for (;;) {
+      const ended = await Promise.race([receiving.then(() => "socket" as const), sending]);
+      if (ended === "stdin") {
+        close();
+        await receiving;
+        return;
+      }
+      if (closing) return;
+      const attempt = rejoin();
+      // Stdin can end mid-rejoin; the abandoned attempt then fails when its socket is terminated.
+      attempt.catch(() => undefined);
+      const next = await Promise.race([attempt, sending]);
+      if (next === "stdin") {
+        close();
+        return;
+      }
+      receiving = next.receiving;
     }
   } catch (error) {
     if (!closing) throw error;
@@ -146,10 +251,15 @@ async function launchManaged(config: string): Promise<void> {
     const connect = async () => openSocket((await checkConnection(connection, true)).socket);
     const socket = await connect().catch(async (error: NodeJS.ErrnoException) => {
       if (error.code !== "ECONNREFUSED" && error.code !== "ENOENT") throw error;
-      // Retry before any stdin is consumed. A connected session is never replayed.
+      // Retry before any stdin is consumed.
       await sleep(200);
       return connect();
     });
+    // After a daemon restart the bridge rejoins with the saved session state (see session.ts).
+    // The bundle was checked at launch and may since have been replaced by an extension update.
+    const reopen = async () => openSocket("daemon" in connection
+      ? (await ensureDaemon(connection.daemon, true)).socket
+      : (await checkContainerSocket(connection.socket), connection.socket));
     await bridge(socket, async () => {
       await rm(join(dirname(config), "failure.json"), { force: true }).catch(() => undefined);
       await recordBridgeReady(dirname(config)).catch(() => undefined);
@@ -159,7 +269,7 @@ async function launchManaged(config: string): Promise<void> {
         await writePrivate(join(dirname(config), "phone-health.json"), record);
         if (status === "connected") await writePrivate(join(dirname(config), "phone-ready.json"), record);
       }).catch(() => undefined);
-    });
+    }, reopen);
   } catch (error) {
     const failure = error instanceof ConnectionError ? error : new ConnectionError("connection-lost");
     await reportFailure(config, failure.code).catch(() => undefined);
@@ -185,7 +295,10 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  await bridge(await openSocket(socket));
+  await bridge(await openSocket(socket), undefined, undefined, async () => {
+    if (!privateSocket(socket)) throw new Error("private app-server socket is unavailable");
+    return openSocket(socket);
+  });
 }
 
 void main().catch((error: unknown) => {

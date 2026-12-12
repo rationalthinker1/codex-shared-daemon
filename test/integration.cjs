@@ -478,6 +478,46 @@ stream_max_retries = 0
   );
   await Promise.all([c.close(), d.close()]);
   assert.equal(server.exitCode, null);
+
+  const e = await openBridge(socket);
+  const kept = ok(
+    await e.client.request('thread/start', {
+      cwd: home,
+      model: 'mock-model',
+      historyMode: 'paginated',
+    }),
+  ).thread.id;
+  ok(await turn(e.client, kept, 'before the restart'));
+  await e.client.event('turn/completed');
+  let release;
+  responseHold = new Promise((done) => (release = done));
+  const held = ok(await turn(e.client, kept, 'cut off by the restart')).turn.id;
+  await e.client.event('item/agentMessage/delta', (p) => p.turnId === held);
+  server.kill('SIGKILL');
+  await once(server, 'close');
+  release();
+  responseHold = undefined;
+  await rm(socket, { force: true });
+  proc(['app-server', '--listen', 'unix://' + socket], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  const { params: stopped } = await e.client.event(
+    'turn/completed',
+    (p) => p.turn.id === held,
+  );
+  assert.equal(stopped.turn.status, 'failed');
+  assert.match(stopped.turn.error.message, /daemon restarted/);
+  // Events for a new turn reach this client only if the bridge resumed the thread for it.
+  const after = ok(await turn(e.client, kept, 'after the restart')).turn.id;
+  const { params: finished } = await e.client.event(
+    'turn/completed',
+    (p) => p.turn.id === after,
+  );
+  assert.equal(finished.turn.status, 'completed');
+  t.diagnostic(
+    'PASS the bridge rejoins a restarted server: the cut-off turn fails and the same thread keeps streaming',
+  );
+  await e.close();
 }
 test(
   'installed app-server with IDE bridge and Android-shaped client',

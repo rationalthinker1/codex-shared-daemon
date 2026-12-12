@@ -58,7 +58,7 @@ This opt-in workflow gives the selected container access to the WSL Codex daemon
 
 3. Install the official Codex extension and the companion VSIX in the container. Run **Set Up or Repair** and reload. If the mount is present but inaccessible, use **Diagnose Connection** to compare the relay’s owner UID with the container user. Configure the container to run VS Code as the matching user and rebuild.
 
-Use **Restore Previous Setting** inside the isolated instance before running **Remove Local Dev Container Profile** from WSL. Then reopen with the original configuration. The companion rechecks the relay when the local profile starts, and the status bar shows where Codex tools run. After a connection loss, reopen the chat when diagnostics reports readiness. [Dev Container mounts](https://code.visualstudio.com/remote/advancedcontainers/add-local-file-mount)
+Use **Restore Previous Setting** inside the isolated instance before running **Remove Local Dev Container Profile** from WSL. Then reopen with the original configuration. The companion rechecks the relay when the local profile starts, and the status bar shows where Codex tools run. When the daemon restarts, for example to install its scheduled update, the bridge reconnects and resumes the chats it had open. A turn the restart cut off shows as failed; send it again. If the daemon stays down for two minutes, reopen the chat when diagnostics reports readiness. [Dev Container mounts](https://code.visualstudio.com/remote/advancedcontainers/add-local-file-mount)
 
 ## Existing chats and rollback
 
