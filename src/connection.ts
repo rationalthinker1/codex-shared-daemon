@@ -153,8 +153,27 @@ export async function checkedBundleVersion(original: string): Promise<string> {
   }
 }
 
-function daemonCommand(daemon: HostDaemon, args: string[], timeout: number) {
-  return run(daemon.codex, args, {
+// The saved CLI can disappear when Codex is reinstalled elsewhere (npm prefix, version manager).
+// Fall back to codex on the saved PATH, then to the daemon's own managed package.
+async function daemonCodex(daemon: HostDaemon): Promise<string> {
+  const candidates = [
+    daemon.codex,
+    ...(daemon.path ?? process.env.PATH ?? "").split(delimiter).filter(absolutePath).map((directory) => join(directory, "codex")),
+    join(daemon.home, "packages", "app-server-daemon", "current", "bin", "codex"),
+  ];
+  for (const path of candidates) {
+    try {
+      await access(path, constants.X_OK);
+      if ((await stat(path)).isFile()) return path;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return daemon.codex;
+}
+
+async function daemonCommand(daemon: HostDaemon, args: string[], timeout: number) {
+  return run(await daemonCodex(daemon), args, {
     timeout,
     env: { ...process.env, PATH: daemon.path ?? process.env.PATH, CODEX_HOME: daemon.home },
   });

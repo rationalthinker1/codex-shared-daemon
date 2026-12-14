@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
+const { dirname, join, resolve } = require('node:path');
 const { test } = require('node:test');
 const { parse } = require('jsonc-parser');
 const { ensureDaemon, hostDaemon, lastFailure, resolveExecutable, run } = require('../dist/connection.js');
@@ -49,18 +49,64 @@ test('resolves explicit Node and Codex paths and rejects a relative Codex home',
   await assert.rejects(resolveExecutable('node', cli), { code: 'node-missing' });
 });
 
+const serverLaunch = [
+  '-c', 'features.code_mode_host=true', '-c', 'features.windows_sandbox_service=true',
+  'app-server', '--analytics-default-enabled',
+];
+
 test('a broken launcher writes a stable diagnostic without sending protocol output', async (t) => {
   const { directory } = await fixture(t);
   const launcher = resolve(__dirname, '../bin/launch');
   const commands = ['--managed', 'bridge.cjs', '/bin/echo', join(directory, 'node'), join(directory, 'connection.json')];
-  await assert.rejects(run(launcher, [...commands,
-    '-c', 'features.code_mode_host=true', '-c', 'features.windows_sandbox_service=true',
-    'app-server', '--analytics-default-enabled',
-  ]), (error) => error.code === 127 && error.stdout === '');
+  // No Node anywhere: not saved, not on PATH, no VS Code server.
+  const env = { HOME: directory, PATH: '/usr/sbin:/sbin' };
+  await assert.rejects(run(launcher, [...commands, ...serverLaunch], { env }),
+    (error) => error.code === 127 && error.stdout === '');
   assert.equal((await lastFailure(directory)).code, 'node-missing');
-  await assert.rejects(run(launcher, [...commands, 'app-server', '--listen', 'unix://']),
+  await assert.rejects(run(launcher, [...commands, 'app-server', '--listen', 'unix://'], { env }),
     (error) => error.code === 64 && error.stdout === '');
   assert.equal((await lastFailure(directory)).code, 'incompatible');
+});
+
+test('a launcher whose saved Node was removed falls back to PATH, then to the VS Code server Node', async (t) => {
+  const { directory } = await fixture(t);
+  const launcher = resolve(__dirname, '../bin/launch');
+  // A missing connection file makes the bridge report setup-required, which proves Node ran it.
+  const commands = ['--managed', '../dist/bridge.js', '/bin/echo',
+    join(directory, 'mise/installs/node/24.21.0/bin/node'), join(directory, 'connection.json')];
+  const viaPath = { HOME: directory, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+  await assert.rejects(run(launcher, [...commands, ...serverLaunch], { env: viaPath }),
+    (error) => error.code === 1 && error.stdout === '');
+  assert.equal((await lastFailure(directory)).code, 'setup-required');
+
+  const server = join(directory, '.vscode-server/bin/c1c08d4/node');
+  await mkdir(dirname(server), { recursive: true });
+  await symlink(process.execPath, server);
+  await rm(join(directory, 'failure.json'));
+  await assert.rejects(run(launcher, [...commands, ...serverLaunch], { env: { HOME: directory, PATH: '/usr/bin:/bin' } }),
+    (error) => error.code === 1 && error.stdout === '');
+  assert.equal((await lastFailure(directory)).code, 'setup-required');
+});
+
+test('a daemon CLI that was removed falls back to codex on the saved PATH, then the managed package', async (t) => {
+  const { directory, cli } = await fixture(t);
+  const starts = join(directory, 'starts');
+  await writeFile(join(directory, 'cause'), 'No such file or directory (os error 2)\n');
+  const onPath = join(directory, 'mise/shims');
+  await mkdir(onPath, { recursive: true });
+  await copyFile(cli, join(onPath, 'codex'));
+  await chmod(join(onPath, 'codex'), 0o700);
+  const gone = { codex: join(directory, 'npm/bin/codex'), home: directory, path: `${onPath}:/usr/bin:/bin` };
+  await assert.rejects(ensureDaemon(gone, true), { code: 'daemon-stopped' });
+  assert.equal(await readFile(starts, 'utf8'), 'start\n');
+
+  await rm(starts);
+  const managed = join(directory, 'packages/app-server-daemon/current/bin');
+  await mkdir(managed, { recursive: true });
+  await copyFile(cli, join(managed, 'codex'));
+  await chmod(join(managed, 'codex'), 0o700);
+  await assert.rejects(ensureDaemon({ ...gone, path: '/usr/bin:/bin' }, true), { code: 'daemon-stopped' });
+  assert.equal(await readFile(starts, 'utf8'), 'start\n');
 });
 
 test('previews a portable Compose container config and preserves unrelated settings', () => {

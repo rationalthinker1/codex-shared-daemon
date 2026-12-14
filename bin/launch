@@ -57,6 +57,22 @@ if [ -n "$managed_config" ] && [ ! -x "$node_bin" ] &&
     fi
 fi
 
+# A version manager can remove the saved Node on upgrade (mise replaced 24.21.0 with 24.24.0).
+# Fall back to Node 22 or later on PATH, then to the Node that runs the VS Code server itself.
+usable_node() {
+    [ -x "$1" ] && "$1" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' \
+        </dev/null >/dev/null 2>&1
+}
+if [ -n "$managed_config" ] && [ ! -x "$node_bin" ]; then
+    for candidate in "$(command -v node 2>/dev/null || :)" \
+        "$HOME"/.vscode-server/bin/*/node "$HOME"/.vscode-server/cli/servers/*/server/node; do
+        if usable_node "$candidate"; then
+            node_bin=$candidate
+            break
+        fi
+    done
+fi
+
 if [ "$#" -eq 6 ] && [ "$1" = "-c" ] && [ "$2" = "features.code_mode_host=true" ] &&
    [ "$3" = "-c" ] && [ "$4" = "features.windows_sandbox_service=true" ] &&
    [ "$5" = "app-server" ] && [ "$6" = "--analytics-default-enabled" ]; then
